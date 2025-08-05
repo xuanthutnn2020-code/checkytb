@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thống Kê Video YouTube - YouTube Channel Analytics</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <h1>📊 Thống Kê Video YouTube</h1>
+            <p>Phân tích và thống kê video từ bất kỳ kênh YouTube nào</p>
+        </div>
+
+        <!-- Input Section -->
+        <div class="input-section">
+            <div class="input-group">
+                <div class="input-field">
+                    <label for="channelInput">🔗 URL Kênh YouTube hoặc Tên Kênh:</label>
+                    <input type="text" id="channelInput" placeholder="Ví dụ: https://www.youtube.com/@channelname hoặc channelname">
+                </div>
+                <div class="input-field">
+                    <label for="apiKeyInput">🔑 YouTube API Key (tùy chọn):</label>
+                    <input type="text" id="apiKeyInput" placeholder="Nhập API key để tăng giới hạn request">
+                </div>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button class="btn" onclick="analyzeChannel()">🔍 Phân Tích Kênh</button>
+                <button class="btn btn-download" onclick="downloadCSV()" id="downloadBtn" style="display: none;">📥 Tải File CSV</button>
+            </div>
+            
+            <div class="error-message" id="errorMessage"></div>
+            <div class="success-message" id="successMessage"></div>
+        </div>
+
+        <!-- Loading -->
+        <div class="loading" id="loadingSection">
+            <div class="loading-spinner"></div>
+            <p>Đang phân tích kênh YouTube...</p>
+            <p><small>Vui lòng đợi trong giây lát</small></p>
+        </div>
+
+        <!-- Results Section -->
+        <div class="results-section" id="resultsSection">
+            <!-- Channel Info -->
+            <div class="channel-info" id="channelInfo">
+                <h3 id="channelTitle">Thông tin kênh</h3>
+                <p id="channelDescription"></p>
+                <p><strong>Số lượng subscriber:</strong> <span id="subscriberCount">-</span></p>
+                <p><strong>Tổng số video:</strong> <span id="videoCount">-</span></p>
+                <p><strong>Tổng lượt xem:</strong> <span id="viewCount">-</span></p>
+            </div>
+
+            <!-- Statistics Cards -->
+            <div class="stats-cards">
+                <div class="stat-card">
+                    <h3 id="totalVideos">0</h3>
+                    <p>Tổng Video</p>
+                </div>
+                <div class="stat-card">
+                    <h3 id="totalViews">0</h3>
+                    <p>Tổng Lượt Xem</p>
+                </div>
+                <div class="stat-card">
+                    <h3 id="avgViews">0</h3>
+                    <p>Trung Bình Lượt Xem</p>
+                </div>
+                <div class="stat-card">
+                    <h3 id="totalDuration">0</h3>
+                    <p>Tổng Thời Lượng</p>
+                </div>
+            </div>
+
+            <!-- Videos Table -->
+            <div class="table-container">
+                <div class="table-header">
+                    <h3>📋 Danh Sách Video</h3>
+                    <div>
+                        <input type="text" id="searchInput" placeholder="🔍 Tìm kiếm video..." style="padding: 10px; border: 1px solid #ddd; border-radius: 5px; margin-right: 10px;">
+                        <select id="sortSelect" style="padding: 10px; border: 1px solid #ddd; border-radius: 5px;">
+                            <option value="publishedAt">Sắp xếp theo ngày</option>
+                            <option value="viewCount">Sắp xếp theo lượt xem</option>
+                            <option value="title">Sắp xếp theo tên</option>
+                            <option value="duration">Sắp xếp theo thời lượng</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="max-height: 600px; overflow-y: auto;">
+                    <table id="videosTable">
+                        <thead>
+                            <tr>
+                                <th>STT</th>
+                                <th>Tiêu Đề Video</th>
+                                <th>Ngày Đăng</th>
+                                <th>Lượt Xem</th>
+                                <th>Thời Lượng</th>
+                                <th>Link Video</th>
+                            </tr>
+                        </thead>
+                        <tbody id="videosTableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
