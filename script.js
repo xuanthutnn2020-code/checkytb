@@ -9,65 +9,61 @@ class YouTubeAnalyzer {
     }
 
     // Extract channel ID from various YouTube URL formats
-    extractChannelInfo(input) {
-        const patterns = [
-            // Channel URL with @username
-            /youtube\.com\/@([^\/\?&]+)/,
-            // Channel URL with channel ID
-            /youtube\.com\/channel\/([^\/\?&]+)/,
-            // Channel URL with user
-            /youtube\.com\/user\/([^\/\?&]+)/,
-            // Channel URL with c/
-            /youtube\.com\/c\/([^\/\?&]+)/,
-            // Just the username/handle
-            /^@?([a-zA-Z0-9_-]+)$/
-        ];
+// Extract channel ID/handle/username rõ ràng
+extractChannelInfo(input) {
+    const raw = (input || '').trim();
 
-        for (let pattern of patterns) {
-            const match = input.match(pattern);
-            if (match) {
-                return {
-                    type: input.includes('channel/') ? 'id' : 'username',
-                    value: match[1]
-                };
-            }
-        }
-        
-        return { type: 'username', value: input };
-    }
+    // URL chứa /channel/ => chắc chắn là ID
+    const mChannelId = raw.match(/youtube\.com\/channel\/([^\/\?&]+)/i);
+    if (mChannelId) return { type: 'id', value: mChannelId[1] };
+
+    // URL dạng /@handle hoặc nhập @handle
+    const mHandleUrl = raw.match(/youtube\.com\/@([^\/\?&]+)/i);
+    if (mHandleUrl) return { type: 'handle', value: '@' + mHandleUrl[1] };
+    if (raw.startsWith('@')) return { type: 'handle', value: raw };
+
+    // Các URL cũ (/user/, /c/) hoặc nhập chữ trần => coi như username/name
+    const mUser = raw.match(/youtube\.com\/user\/([^\/\?&]+)/i);
+    if (mUser) return { type: 'username', value: mUser[1] };
+
+    const mC = raw.match(/youtube\.com\/c\/([^\/\?&]+)/i);
+    if (mC) return { type: 'username', value: mC[1] };
+
+    // fallback: chữ trần (không @)
+    return { type: 'username', value: raw.replace(/^@/, '') };
+}
+
 
     // Get channel ID from username or handle
-    async getChannelId(channelInfo) {
-        const apiKey = document.getElementById('apiKeyInput').value || this.apiKey;
-        
-        if (channelInfo.type === 'id') {
-            return channelInfo.value;
+    // Thay getChannelId bằng bản này
+async getChannelId(channelInfo) {
+    const apiKey = document.getElementById('apiKeyInput').value || this.apiKey;
+
+    if (channelInfo.type === 'id') return channelInfo.value;
+
+    try {
+        // @handle -> forHandle
+        if (channelInfo.value.startsWith('@')) {
+            const url = `https://www.googleapis.com/youtube/v3/channels?part=id&forHandle=${encodeURIComponent(channelInfo.value)}&key=${apiKey}`;
+            const res = await fetch(url);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error?.message || 'Lỗi API YouTube');
+            if (data.items?.length) return data.items[0].id;
         }
 
-        try {
-            // Try to search for channel by name
-            const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&q=${encodeURIComponent(channelInfo.value)}&key=${apiKey}`;
-            const response = await fetch(searchUrl);
-            const data = await response.json();
+        // Fallback: search theo tên/handle không @
+        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&q=${encodeURIComponent(channelInfo.value.replace(/^@/, ''))}&maxResults=1&key=${apiKey}`;
+        const response = await fetch(searchUrl);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message || 'Lỗi API YouTube');
+        if (data.items?.length) return data.items[0].snippet.channelId;
 
-            if (data.items && data.items.length > 0) {
-                return data.items[0].snippet.channelId;
-            }
-
-            // If search fails, try channels endpoint with forUsername (deprecated but might work)
-            const channelUrl = `https://www.googleapis.com/youtube/v3/channels?part=id&forUsername=${channelInfo.value}&key=${apiKey}`;
-            const channelResponse = await fetch(channelUrl);
-            const channelData = await channelResponse.json();
-
-            if (channelData.items && channelData.items.length > 0) {
-                return channelData.items[0].id;
-            }
-
-            throw new Error('Không tìm thấy kênh YouTube');
-        } catch (error) {
-            throw new Error(`Lỗi khi tìm kênh: ${error.message}`);
-        }
+        throw new Error('Không tìm thấy kênh YouTube');
+    } catch (err) {
+        throw new Error(`Lỗi khi tìm kênh: ${err.message}`);
     }
+}
+
 
     // Get channel details
     async getChannelDetails(channelId) {
@@ -92,6 +88,47 @@ class YouTubeAnalyzer {
         }
     }
 
+// Lấy toàn bộ video qua Uploads playlist (đủ 100%)
+async getAllVideosFromUploads(uploadsPlaylistId) {
+    const apiKey = document.getElementById('apiKeyInput').value || this.apiKey;
+    let items = [];
+    let pageToken;
+
+    try {
+        do {
+            const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+            url.search = new URLSearchParams({
+                part: 'contentDetails,snippet',
+                playlistId: uploadsPlaylistId,
+                maxResults: '50',
+                ...(pageToken ? { pageToken } : {}),
+                key: apiKey
+            }).toString();
+
+            const res = await fetch(url);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error?.message || 'Lỗi API YouTube');
+
+            if (data.items?.length) items = items.concat(data.items);
+            pageToken = data.nextPageToken;
+
+            if (pageToken) await new Promise(r => setTimeout(r, 120));
+        } while (pageToken);
+
+        return items
+            .map(it => ({
+                id: it.contentDetails?.videoId,
+                title: it.snippet?.title || '',
+                publishedAt: it.contentDetails?.videoPublishedAt || it.snippet?.publishedAt,
+                url: it.contentDetails?.videoId ? `https://www.youtube.com/watch?v=${it.contentDetails.videoId}` : ''
+            }))
+            .filter(v => !!v.id);
+    } catch (err) {
+        throw new Error(`Lỗi khi lấy danh sách video (Uploads): ${err.message}`);
+    }
+}
+
+    
     // Get all videos from channel
     async getAllVideos(channelId) {
         const apiKey = document.getElementById('apiKeyInput').value || this.apiKey;
@@ -131,36 +168,26 @@ class YouTubeAnalyzer {
         }
     }
 
-    // Get video details (views, duration, etc.)
-    async getVideoDetails(videoIds) {
-        const apiKey = document.getElementById('apiKeyInput').value || this.apiKey;
-        const chunks = this.chunkArray(videoIds, 50); // YouTube API allows max 50 IDs per request
-        let allVideoDetails = [];
+async getVideoDetails(videoIds) {
+    const apiKey = document.getElementById('apiKeyInput').value || this.apiKey;
+    const chunks = this.chunkArray(videoIds, 50);
+    const results = new Map();
 
-        for (let chunk of chunks) {
-            const url = `https://www.googleapis.com/youtube/v3/videos?part=statistics,contentDetails&id=${chunk.join(',')}&key=${apiKey}`;
-            
-            try {
-                const response = await fetch(url);
-                const data = await response.json();
-                
-                if (!response.ok) {
-                    throw new Error(data.error?.message || 'Lỗi API YouTube');
-                }
-                
-                if (data.items) {
-                    allVideoDetails = allVideoDetails.concat(data.items);
-                }
-                
-                // Add delay between requests
-                await new Promise(resolve => setTimeout(resolve, 100));
-            } catch (error) {
-                console.error('Error fetching video details:', error);
-            }
+    for (const chunk of chunks) {
+        const url = `https://www.googleapis.com/youtube/v3/videos?part=statistics,contentDetails&id=${chunk.join(',')}&key=${apiKey}`;
+        try {
+            const res = await fetch(url);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error?.message || 'Lỗi API YouTube');
+            for (const it of (data.items || [])) results.set(it.id, it);
+            await new Promise(r => setTimeout(r, 120));
+        } catch (e) {
+            console.error('Error fetching video details:', e);
         }
-
-        return allVideoDetails;
     }
+    return results; // Map<videoId, item>
+}
+
 
     // Helper function to split array into chunks
     chunkArray(array, size) {
@@ -290,24 +317,37 @@ class YouTubeAnalyzer {
                 throw new Error('Không tìm thấy video nào trong kênh này');
             }
 
-            // Get video details
-            const videoIds = videos.map(video => video.id.videoId);
-            const videoDetails = await this.getVideoDetails(videoIds);
-            
-            // Combine video data
-            this.allVideos = videos.map(video => {
-                const details = videoDetails.find(detail => detail.id === video.id.videoId);
-                return {
-                    id: video.id.videoId,
-                    title: video.snippet.title,
-                    publishedAt: video.snippet.publishedAt,
-                    viewCount: details?.statistics?.viewCount || 0,
-                    duration: details?.contentDetails?.duration || 'PT0S',
-                    durationSeconds: this.parseDuration(details?.contentDetails?.duration || 'PT0S'),
-                    url: `https://www.youtube.com/watch?v=${video.id.videoId}`
-                };
-            });
+           // Get uploads playlist id từ channel details
+const uploadsPlaylistId = this.channelData.contentDetails?.relatedPlaylists?.uploads;
+if (!uploadsPlaylistId) throw new Error('Không tìm thấy Uploads playlist của kênh');
 
+// Lấy toàn bộ video qua Uploads (không bị cắt ~500)
+const uploads = await this.getAllVideosFromUploads(uploadsPlaylistId);
+if (uploads.length === 0) {
+    throw new Error('Không tìm thấy video nào trong kênh này');
+}
+
+// Lấy chi tiết (views, duration) theo batch 50
+const ids = uploads.map(v => v.id);
+const detailsMap = await this.getVideoDetails(ids);
+
+// Merge dữ liệu
+this.allVideos = uploads.map(v => {
+    const d = detailsMap.get(v.id);
+    const durationISO = d?.contentDetails?.duration || 'PT0S';
+    return {
+        id: v.id,
+        title: v.title,
+        publishedAt: v.publishedAt,
+        viewCount: d?.statistics?.viewCount || 0,
+        duration: durationISO,
+        durationSeconds: this.parseDuration(durationISO),
+        url: v.url
+    };
+});
+
+// Sắp xếp mới nhất trước
+this.allVideos.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
             // Sort by publish date (newest first)
             this.allVideos.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
 
